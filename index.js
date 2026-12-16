@@ -107,6 +107,7 @@ function setUserName() {
   currentUserName = trimmed;
   currentUserColor = getColorForUser(currentUserName);
   sessionStorage.setItem("chatUserName", currentUserName);
+  nameEl.value = "";
   showStatus(currentUserName, currentUserColor);
   inputEl.focus();
   return true;
@@ -115,7 +116,6 @@ function setUserName() {
 // Restore name for this tab if already entered before refresh
 const savedName = sessionStorage.getItem("chatUserName");
 if (savedName) {
-  nameEl.value = savedName;
   currentUserName = savedName;
   currentUserColor = getColorForUser(currentUserName);
   showStatus(currentUserName, currentUserColor);
