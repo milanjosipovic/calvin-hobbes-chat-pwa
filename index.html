@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Let's talk</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#5f9341" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="stylesheet" href="index.css" />
+  </head>
+  <body>
+    <label for="name-el">Enter your name and type message</label>
+    <div class="name-row">
+      <input
+        type="text"
+        id="name-el"
+        placeholder="Your name..."
+        autocomplete="nickname"
+      />
+      <button id="name-btn" type="button">Enter Your Name</button>
+    </div>
+    <p id="status-el" class="status-msg" aria-live="polite"></p>
+    <input type="text" id="input-el" placeholder="Write your message..." />
+    <button id="input-btn" type="button">SEND</button>
+    <button id="delete-btn" type="button">DELETE ALL</button>
+    <ul id="ul-el"></ul>
+    <script type="module" src="index.js"></script>
+  </body>
+</html>
