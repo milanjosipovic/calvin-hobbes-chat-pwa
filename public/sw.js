@@ -34,7 +34,7 @@ self.addEventListener("push", (event) => {
         includeUncontrolled: true,
       });
       const hasVisibleClient = windowClients.some(
-        (client) => client.visibilityState === "visible"
+        (client) => client.visibilityState === "visible" && client.focused
       );
       if (hasVisibleClient) {
         return;

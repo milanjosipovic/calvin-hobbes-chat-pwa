@@ -189,10 +189,11 @@ function showGuiNotification(sender, text, color) {
   setTimeout(dismissToast, 4500);
 }
 
-function notifyNewMessage(sender, text, color) {
+function notifyNewMessage(sender, _text, _color) {
   playNotificationSound();
-  showGuiNotification(sender, text, color);
 
+  // Do not show in-app popup banners while the user is in the app;
+  // background / other-app / lock-screen popups are handled by the Service Worker.
   if (document.hidden) {
     unreadCount += 1;
     document.title = `(${unreadCount}) ${sender} - ${DEFAULT_TITLE}`;
