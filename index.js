@@ -136,7 +136,6 @@ function showGuiNotification(sender, text, color) {
 
   const title = document.createElement("p");
   title.className = "toast-title";
-  title.textContent = "New message from ";
   const senderSpan = document.createElement("span");
   senderSpan.textContent = sender;
   senderSpan.style.color = color;
