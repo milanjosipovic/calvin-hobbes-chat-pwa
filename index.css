@@ -222,6 +222,11 @@ li.own-message {
   z-index: 10;
 }
 
+/* Keep the composer clear of the "Powered by Netlify" badge when it is present */
+:root:has(#nl-badge-frame) .composer {
+  padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+}
+
 .composer-box {
   display: flex;
   align-items: flex-end;
