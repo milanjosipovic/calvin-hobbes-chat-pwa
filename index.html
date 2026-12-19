@@ -12,7 +12,24 @@
     <link rel="stylesheet" href="index.css" />
   </head>
   <body>
-    <label for="name-el">Enter your name and type message</label>
+    <div
+      id="notification-container"
+      class="notification-container"
+      aria-live="assertive"
+      aria-atomic="true"
+    ></div>
+    <div class="header-row">
+      <label for="name-el">Enter your name and type message</label>
+      <button
+        id="sound-btn"
+        class="sound-btn"
+        type="button"
+        aria-pressed="true"
+        title="Toggle notification sound"
+      >
+        🔔 Sound
+      </button>
+    </div>
     <div class="name-row">
       <input
         type="text"

@@ -3,6 +3,7 @@ import {
   getDatabase,
   ref,
   push,
+  set,
   onValue,
   remove,
 } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
@@ -23,6 +24,181 @@ const inputEl = document.getElementById("input-el");
 const inputBtn = document.getElementById("input-btn");
 const ulEl = document.getElementById("ul-el");
 const deleteBtn = document.getElementById("delete-btn");
+const soundBtn = document.getElementById("sound-btn");
+const notificationContainer = document.getElementById("notification-container");
+
+const DEFAULT_TITLE = document.title;
+let unreadCount = 0;
+
+// --- Notification sound (Web Audio API, no external audio files needed) ---
+let soundEnabled = localStorage.getItem("chatSoundEnabled") !== "false";
+let audioCtx = null;
+
+function ensureAudioContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!audioCtx) {
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function playNotificationSound() {
+  if (!soundEnabled) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+
+    // Friendly two-note chime (G5 -> C6)
+    const notes = [
+      { freq: 783.99, start: 0, duration: 0.13 },
+      { freq: 1046.5, start: 0.1, duration: 0.22 },
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+      gain.gain.setValueAtTime(0.0001, now + note.start);
+      gain.gain.linearRampToValueAtTime(0.18, now + note.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + note.start + note.duration
+      );
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+  } catch {
+    // Ignore autoplay errors before first user interaction
+  }
+}
+
+function updateSoundButtonUI() {
+  if (!soundBtn) return;
+  soundBtn.textContent = soundEnabled ? "🔔 Sound" : "🔕 Muted";
+  soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+  soundBtn.classList.toggle("muted", !soundEnabled);
+}
+
+updateSoundButtonUI();
+
+// Unlock Web Audio on first user interaction (required on mobile browsers)
+function unlockAudioOnGesture() {
+  ensureAudioContext();
+}
+window.addEventListener("pointerdown", unlockAudioOnGesture, { once: true });
+window.addEventListener("keydown", unlockAudioOnGesture, { once: true });
+
+if (soundBtn) {
+  soundBtn.addEventListener("click", function () {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem("chatSoundEnabled", String(soundEnabled));
+    updateSoundButtonUI();
+    if (soundEnabled) {
+      ensureAudioContext();
+      playNotificationSound();
+    }
+  });
+}
+
+// --- In-app GUI toast notification ---
+function showGuiNotification(sender, text, color) {
+  if (!notificationContainer) return;
+
+  const toast = document.createElement("div");
+  toast.className = "toast-notification";
+  toast.style.borderLeftColor = color;
+  toast.setAttribute("role", "status");
+
+  const img = document.createElement("img");
+  img.className = "toast-icon";
+  img.src = "/ch-icon-192.png";
+  img.alt = "";
+
+  const body = document.createElement("div");
+  body.className = "toast-body";
+
+  const title = document.createElement("p");
+  title.className = "toast-title";
+  title.textContent = "New message from ";
+  const senderSpan = document.createElement("span");
+  senderSpan.textContent = sender;
+  senderSpan.style.color = color;
+  title.appendChild(senderSpan);
+
+  const preview = document.createElement("p");
+  preview.className = "toast-text";
+  preview.textContent = text;
+
+  body.appendChild(title);
+  body.appendChild(preview);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "toast-close";
+  closeBtn.setAttribute("aria-label", "Dismiss notification");
+  closeBtn.textContent = "×";
+
+  let dismissed = false;
+  function dismissToast() {
+    if (dismissed) return;
+    dismissed = true;
+    toast.classList.add("toast-hide");
+    setTimeout(() => toast.remove(), 260);
+  }
+
+  closeBtn.addEventListener("click", function (event) {
+    event.stopPropagation();
+    dismissToast();
+  });
+
+  toast.addEventListener("click", function () {
+    const lastMessage = ulEl.lastElementChild;
+    if (lastMessage) {
+      lastMessage.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    dismissToast();
+  });
+
+  toast.appendChild(img);
+  toast.appendChild(body);
+  toast.appendChild(closeBtn);
+  notificationContainer.appendChild(toast);
+
+  // Keep at most 3 toasts stacked on screen
+  while (notificationContainer.children.length > 3) {
+    notificationContainer.firstElementChild.remove();
+  }
+
+  setTimeout(dismissToast, 4500);
+}
+
+function notifyNewMessage(sender, text, color) {
+  playNotificationSound();
+  showGuiNotification(sender, text, color);
+
+  if (document.hidden) {
+    unreadCount += 1;
+    document.title = `(${unreadCount}) ${sender} - ${DEFAULT_TITLE}`;
+  }
+}
+
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden && unreadCount > 0) {
+    unreadCount = 0;
+    document.title = DEFAULT_TITLE;
+  }
+});
 
 const USER_COLORS = [
   "#c0392b",
@@ -121,13 +297,23 @@ if (savedName) {
   showStatus(currentUserName, currentUserColor);
 }
 
-function render(leads) {
+let hasLoadedInitialMessages = false;
+let seenMessageIds = new Set();
+const sentMessageIds = new Set();
+
+function render(entries, newlyArrivedIds = new Set()) {
   ulEl.textContent = "";
   userColorMap.clear();
+  const incomingNotifications = [];
 
-  for (let i = 0; i < leads.length; i++) {
-    const entry = leads[i];
+  for (let i = 0; i < entries.length; i++) {
+    const [id, entry] = entries[i];
     const li = document.createElement("li");
+    const isNew = newlyArrivedIds.has(id);
+
+    if (isNew) {
+      li.classList.add("new-message");
+    }
 
     if (entry && typeof entry === "object" && "text" in entry) {
       const sender = (entry.name || "Anonymous").trim();
@@ -146,9 +332,21 @@ function render(leads) {
 
       li.appendChild(senderSpan);
       li.appendChild(textSpan);
+
+      if (isNew && !sentMessageIds.has(id)) {
+        incomingNotifications.push({ sender, text: entry.text, color });
+      }
     } else {
       // Backwards-compatible rendering for any older plain-string messages
-      li.textContent = String(entry ?? "");
+      const text = String(entry ?? "");
+      li.textContent = text;
+      if (isNew && !sentMessageIds.has(id)) {
+        incomingNotifications.push({
+          sender: "Someone",
+          text,
+          color: "#5f9341",
+        });
+      }
     }
 
     ulEl.appendChild(li);
@@ -159,14 +357,35 @@ function render(leads) {
     currentUserColor = getColorForUser(currentUserName);
     showStatus(currentUserName, currentUserColor);
   }
+
+  for (const item of incomingNotifications) {
+    notifyNewMessage(item.sender, item.text, item.color);
+  }
 }
 
 onValue(referenceInDB, function (snapshot) {
   if (snapshot.exists()) {
     const snapshotValues = snapshot.val();
-    const leads = Object.values(snapshotValues);
-    render(leads);
+    const entries = Object.entries(snapshotValues);
+
+    if (!hasLoadedInitialMessages) {
+      seenMessageIds = new Set(entries.map(([id]) => id));
+      hasLoadedInitialMessages = true;
+      render(entries);
+    } else {
+      const newlyArrivedIds = new Set();
+      for (const [id] of entries) {
+        if (!seenMessageIds.has(id)) {
+          newlyArrivedIds.add(id);
+        }
+      }
+      seenMessageIds = new Set(entries.map(([id]) => id));
+      render(entries, newlyArrivedIds);
+    }
   } else {
+    hasLoadedInitialMessages = true;
+    seenMessageIds.clear();
+    sentMessageIds.clear();
     ulEl.textContent = "";
     userColorMap.clear();
     if (currentUserName) {
@@ -176,16 +395,22 @@ onValue(referenceInDB, function (snapshot) {
   }
 });
 
-nameBtn.addEventListener("click", setUserName);
+nameBtn.addEventListener("click", function () {
+  ensureAudioContext();
+  setUserName();
+});
 
 nameEl.addEventListener("keydown", function (event) {
   if (event.key === "Enter") {
     event.preventDefault();
+    ensureAudioContext();
     setUserName();
   }
 });
 
 function sendMessage() {
+  ensureAudioContext();
+
   if (!currentUserName) {
     if (nameEl.value.trim()) {
       setUserName();
@@ -204,7 +429,13 @@ function sendMessage() {
 
   currentUserColor = getColorForUser(currentUserName);
 
-  push(referenceInDB, {
+  // Reserve push key first so local synchronous onValue knows this tab sent it
+  const newMessageRef = push(referenceInDB);
+  if (newMessageRef.key) {
+    sentMessageIds.add(newMessageRef.key);
+  }
+
+  set(newMessageRef, {
     name: currentUserName,
     text: messageText,
     color: currentUserColor,
