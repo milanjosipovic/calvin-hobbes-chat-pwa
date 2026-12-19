@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <title>Let's talk</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#5f9341" />
     <link rel="apple-touch-icon" sizes="180x180" href="/ch-apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/ch-favicon-32.png" />
@@ -18,41 +21,77 @@
       aria-live="assertive"
       aria-atomic="true"
     ></div>
-    <label for="name-el">Enter your name and type message</label>
-    <div class="prefs-row">
-      <button
-        id="sound-btn"
-        class="pref-btn"
-        type="button"
-        aria-pressed="true"
-        title="Toggle notification sound"
-      >
-        🔔 Sound
-      </button>
-      <button
-        id="push-btn"
-        class="pref-btn muted"
-        type="button"
-        aria-pressed="false"
-        title="Enable background and lock-screen notifications"
-      >
-        📲 Push Off
-      </button>
+
+    <div class="app-shell">
+      <header class="chat-header">
+        <div class="prefs-row">
+          <button
+            id="sound-btn"
+            class="pref-btn"
+            type="button"
+            aria-pressed="true"
+            title="Toggle notification sound"
+          >
+            🔔 Sound
+          </button>
+          <button
+            id="push-btn"
+            class="pref-btn muted"
+            type="button"
+            aria-pressed="false"
+            title="Enable background and lock-screen notifications"
+          >
+            📲 Push Off
+          </button>
+          <button
+            id="delete-btn"
+            class="pref-btn delete-pill"
+            type="button"
+            title="Double-click to delete all messages"
+          >
+            🗑️ Delete All
+          </button>
+        </div>
+
+        <div class="name-row">
+          <input
+            type="text"
+            id="name-el"
+            placeholder="Your name..."
+            autocomplete="nickname"
+            aria-label="Your name"
+          />
+          <button id="name-btn" type="button">Enter Your Name</button>
+        </div>
+
+        <p id="status-el" class="status-msg" aria-live="polite"></p>
+      </header>
+
+      <main id="chat-messages" class="chat-messages">
+        <ul id="ul-el"></ul>
+      </main>
+
+      <footer class="composer">
+        <div class="composer-box">
+          <textarea
+            id="input-el"
+            rows="1"
+            placeholder="Type a message..."
+            enterkeyhint="send"
+            aria-label="Type a message"
+          ></textarea>
+          <button
+            id="input-btn"
+            type="button"
+            aria-label="Send message"
+            title="Send message"
+          >
+            SEND
+          </button>
+        </div>
+      </footer>
     </div>
-    <div class="name-row">
-      <input
-        type="text"
-        id="name-el"
-        placeholder="Your name..."
-        autocomplete="nickname"
-      />
-      <button id="name-btn" type="button">Enter Your Name</button>
-    </div>
-    <p id="status-el" class="status-msg" aria-live="polite"></p>
-    <input type="text" id="input-el" placeholder="Write your message..." />
-    <button id="input-btn" type="button">SEND</button>
-    <button id="delete-btn" type="button">DELETE ALL</button>
-    <ul id="ul-el"></ul>
+
     <script type="module" src="index.js"></script>
   </body>
 </html>

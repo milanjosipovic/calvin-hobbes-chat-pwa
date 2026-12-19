@@ -23,6 +23,7 @@ const statusEl = document.getElementById("status-el");
 const inputEl = document.getElementById("input-el");
 const inputBtn = document.getElementById("input-btn");
 const ulEl = document.getElementById("ul-el");
+const chatMessagesEl = document.getElementById("chat-messages");
 const deleteBtn = document.getElementById("delete-btn");
 const soundBtn = document.getElementById("sound-btn");
 const pushBtn = document.getElementById("push-btn");
@@ -481,11 +482,49 @@ if (savedName) {
 let hasLoadedInitialMessages = false;
 let seenMessageIds = new Set();
 const sentMessageIds = new Set();
+let latestEntries = [];
+
+function scrollToLatestMessage(smooth = false) {
+  if (!chatMessagesEl) return;
+  requestAnimationFrame(() => {
+    chatMessagesEl.scrollTo({
+      top: chatMessagesEl.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  });
+}
+
+function autoResizeComposer() {
+  if (!inputEl) return;
+  inputEl.style.height = "auto";
+  inputEl.style.height = `${Math.min(inputEl.scrollHeight, 112)}px`;
+}
+
+// Keep .app-shell sized to the visible viewport above the mobile keyboard
+function syncAppHeight() {
+  const height = window.visualViewport
+    ? window.visualViewport.height
+    : window.innerHeight;
+  document.documentElement.style.setProperty("--app-height", `${height}px`);
+  window.scrollTo(0, 0);
+  scrollToLatestMessage(false);
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncAppHeight);
+  window.visualViewport.addEventListener("scroll", () => {
+    window.scrollTo(0, 0);
+  });
+}
+window.addEventListener("resize", syncAppHeight);
+syncAppHeight();
 
 function render(entries, newlyArrivedIds = new Set()) {
+  latestEntries = entries;
   ulEl.textContent = "";
   userColorMap.clear();
   const incomingNotifications = [];
+  const currentUserKey = currentUserName.trim().toLowerCase();
 
   for (let i = 0; i < entries.length; i++) {
     const [id, entry] = entries[i];
@@ -499,8 +538,15 @@ function render(entries, newlyArrivedIds = new Set()) {
     if (entry && typeof entry === "object" && "text" in entry) {
       const sender = (entry.name || "Anonymous").trim();
       const color = getColorForUser(sender, entry.color);
+      const isOwn =
+        Boolean(currentUserKey) && sender.toLowerCase() === currentUserKey;
 
-      li.style.borderLeftColor = color;
+      if (isOwn) {
+        li.classList.add("own-message");
+        li.style.borderRightColor = color;
+      } else {
+        li.style.borderLeftColor = color;
+      }
 
       const senderSpan = document.createElement("span");
       senderSpan.className = "sender-name";
@@ -539,6 +585,8 @@ function render(entries, newlyArrivedIds = new Set()) {
     showStatus(currentUserName, currentUserColor);
   }
 
+  scrollToLatestMessage(newlyArrivedIds.size > 0);
+
   for (const item of incomingNotifications) {
     notifyNewMessage(item.sender, item.text, item.color);
   }
@@ -567,6 +615,7 @@ onValue(referenceInDB, function (snapshot) {
     hasLoadedInitialMessages = true;
     seenMessageIds.clear();
     sentMessageIds.clear();
+    latestEntries = [];
     ulEl.textContent = "";
     userColorMap.clear();
     if (currentUserName) {
@@ -578,14 +627,18 @@ onValue(referenceInDB, function (snapshot) {
 
 nameBtn.addEventListener("click", function () {
   ensureAudioContext();
-  setUserName();
+  if (setUserName() && latestEntries.length > 0) {
+    render(latestEntries);
+  }
 });
 
 nameEl.addEventListener("keydown", function (event) {
   if (event.key === "Enter") {
     event.preventDefault();
     ensureAudioContext();
-    setUserName();
+    if (setUserName() && latestEntries.length > 0) {
+      render(latestEntries);
+    }
   }
 });
 
@@ -625,13 +678,22 @@ function sendMessage() {
   sendPushToOtherDevices(currentUserName, messageText);
 
   inputEl.value = "";
+  autoResizeComposer();
+  scrollToLatestMessage(true);
   inputEl.focus();
 }
 
 inputBtn.addEventListener("click", sendMessage);
 
+inputEl.addEventListener("input", autoResizeComposer);
+
+inputEl.addEventListener("focus", function () {
+  // Keep newest messages visible right above the composer when mobile keyboard opens
+  setTimeout(() => scrollToLatestMessage(true), 120);
+});
+
 inputEl.addEventListener("keydown", function (event) {
-  if (event.key === "Enter") {
+  if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     sendMessage();
   }
@@ -639,5 +701,6 @@ inputEl.addEventListener("keydown", function (event) {
 
 deleteBtn.addEventListener("dblclick", function () {
   remove(referenceInDB);
+  latestEntries = [];
   ulEl.textContent = "";
 });
