@@ -8,7 +8,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "vite": "latest"
-  },
-  "devDependencies": {}
+    "@netlify/functions": "^7.1.1",
+    "vite": "latest",
+    "web-push": "^4.0.0"
+  }
 }

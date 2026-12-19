@@ -25,7 +25,12 @@ const inputBtn = document.getElementById("input-btn");
 const ulEl = document.getElementById("ul-el");
 const deleteBtn = document.getElementById("delete-btn");
 const soundBtn = document.getElementById("sound-btn");
+const pushBtn = document.getElementById("push-btn");
 const notificationContainer = document.getElementById("notification-container");
+
+const PUSH_ENDPOINT_URL = "/.netlify/functions/push";
+let swRegistration = null;
+let currentPushEndpoint = "";
 
 const DEFAULT_TITLE = document.title;
 let unreadCount = 0;
@@ -199,6 +204,182 @@ document.addEventListener("visibilitychange", function () {
     document.title = DEFAULT_TITLE;
   }
 });
+
+// --- Background & lock-screen Web Push (Service Worker + Netlify Function) ---
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function endpointToKey(endpoint) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < endpoint.length; i++) {
+    const ch = endpoint.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 =
+    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 =
+    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `sub_${(h2 >>> 0).toString(16)}_${(h1 >>> 0).toString(16)}`;
+}
+
+function updatePushButtonUI(enabled, busy = false) {
+  if (!pushBtn) return;
+  pushBtn.disabled = busy;
+  if (busy) {
+    pushBtn.textContent = "📲 Working...";
+    return;
+  }
+  pushBtn.textContent = enabled ? "📲 Push On" : "📲 Push Off";
+  pushBtn.setAttribute("aria-pressed", String(enabled));
+  pushBtn.classList.toggle("active", enabled);
+  pushBtn.classList.toggle("muted", !enabled);
+}
+
+async function savePushSubscription(subscription) {
+  const key = endpointToKey(subscription.endpoint);
+  await set(ref(database, `pushSubscriptions/${key}`), subscription.toJSON());
+}
+
+async function deletePushSubscription(endpoint) {
+  if (!endpoint) return;
+  const key = endpointToKey(endpoint);
+  await remove(ref(database, `pushSubscriptions/${key}`));
+}
+
+async function initPushNotifications() {
+  if (
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window) ||
+    !("Notification" in window)
+  ) {
+    updatePushButtonUI(false);
+    return;
+  }
+
+  try {
+    swRegistration = await navigator.serviceWorker.register("/sw.js");
+    const existingSub = await swRegistration.pushManager.getSubscription();
+    if (existingSub) {
+      currentPushEndpoint = existingSub.endpoint;
+      updatePushButtonUI(true);
+      savePushSubscription(existingSub).catch(() => {});
+    } else {
+      updatePushButtonUI(false);
+    }
+  } catch {
+    updatePushButtonUI(false);
+  }
+}
+
+async function togglePushNotifications() {
+  ensureAudioContext();
+
+  if (
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window) ||
+    !("Notification" in window)
+  ) {
+    showError("Open the HTTPS Netlify link to enable lock-screen alerts.");
+    return;
+  }
+
+  updatePushButtonUI(Boolean(currentPushEndpoint), true);
+
+  try {
+    if (!swRegistration) {
+      swRegistration = await navigator.serviceWorker.register("/sw.js");
+    }
+    await navigator.serviceWorker.ready;
+
+    const existingSub = await swRegistration.pushManager.getSubscription();
+    if (existingSub) {
+      const endpoint = existingSub.endpoint;
+      await existingSub.unsubscribe();
+      await deletePushSubscription(endpoint);
+      currentPushEndpoint = "";
+      updatePushButtonUI(false);
+      showGuiNotification(
+        "Alerts",
+        "Background & lock-screen notifications turned off.",
+        "#555e68"
+      );
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      updatePushButtonUI(false);
+      showError("Notifications are blocked in your browser settings.");
+      return;
+    }
+
+    const res = await fetch(PUSH_ENDPOINT_URL);
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok || !contentType.includes("application/json")) {
+      updatePushButtonUI(false);
+      showError(
+        "Background push works on the live HTTPS Netlify site (not local Vite)."
+      );
+      return;
+    }
+
+    const { publicKey } = await res.json();
+    if (!publicKey) {
+      updatePushButtonUI(false);
+      showError("Server push key is not configured.");
+      return;
+    }
+
+    const subscription = await swRegistration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+
+    await savePushSubscription(subscription);
+    currentPushEndpoint = subscription.endpoint;
+    updatePushButtonUI(true);
+    playNotificationSound();
+    showGuiNotification(
+      "Alerts",
+      "Background & lock-screen notifications are ON!",
+      "#2e7d32"
+    );
+  } catch (err) {
+    updatePushButtonUI(Boolean(currentPushEndpoint));
+    showError("Could not enable background alerts. Try on the live HTTPS site.");
+    console.error("Push toggle failed:", err);
+  }
+}
+
+if (pushBtn) {
+  pushBtn.addEventListener("click", togglePushNotifications);
+}
+
+initPushNotifications();
+
+function sendPushToOtherDevices(sender, text) {
+  fetch(PUSH_ENDPOINT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sender,
+      text,
+      excludeEndpoint: currentPushEndpoint,
+    }),
+  }).catch(() => {});
+}
 
 const USER_COLORS = [
   "#c0392b",
@@ -440,6 +621,8 @@ function sendMessage() {
     text: messageText,
     color: currentUserColor,
   });
+
+  sendPushToOtherDevices(currentUserName, messageText);
 
   inputEl.value = "";
   inputEl.focus();
