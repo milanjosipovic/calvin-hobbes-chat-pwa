@@ -1,5 +1,9 @@
 import type { Context } from "@netlify/functions";
-import webpush from "web-push";
+import * as webpushModule from "web-push";
+
+const webpush =
+  (webpushModule as unknown as { default?: typeof webpushModule }).default ??
+  webpushModule;
 
 const FIREBASE_DB_URL =
   "https://leads-tracker-app-96ef4-default-rtdb.europe-west1.firebasedatabase.app";
